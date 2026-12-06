@@ -1,0 +1,11 @@
+name=Knox Stick Aim (Prototype)
+id=KnoxStickAimPrototype
+description=R3 firearm aiming mode with a dynamic crosshair and adjustable aim assist for stock isometric on Build 42.22.2.
+modversion=0.2.2
+versionMin=42.22.2
+versionMax=42.22.2
+require=\ZombieBuddy
+incompatible=\OldPoint,\Viewpoint
+javaJarFile=media/java/client/KnoxStickAimPrototype.jar
+javaPkgName=knoxstickaim
+ZBVersionMin=2.3.4
