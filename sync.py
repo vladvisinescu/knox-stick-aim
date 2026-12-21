@@ -20,18 +20,23 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parent
 MOD = "KnoxStickAimPrototype"
 JAR = Path(f"42/media/java/client/{MOD}.jar")
-SUPPORTED_GAME = "3c4a7c5f149d784758c6fb5f8fa85f3a21d572e38bc081400e89035f8120d287"
+SUPPORTED_GAMES = {
+    "3c4a7c5f149d784758c6fb5f8fa85f3a21d572e38bc081400e89035f8120d287": "42.22.2",
+    "88987df1947615122ef2e565f16ea61ad8c090e32107efed7511416ca45e436f": "42.23.0",
+}
 MAC_STEAM = "Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app"
 MAC_KNOX = "PZ-Instances/Knox-Isometric-Mac"
 DECK_STEAM = ".local/share/Steam/steamapps"
 DECK_KNOX = "PZ-Instances/Knox-Isometric-Deck"
 DECK_ALIFE = "PZ-Instances/Project-ALife-Deck"
+DECK_LIVING = "PZ-Instances/LivingWorld-42.23"
 MAC = {
     "mac-steam": (f"{MAC_STEAM}/Contents/Java", "Zomboid/mods"),
     "mac-knox": (f"{MAC_KNOX}/Game/Knox Isometric.app/Contents/Java", f"{MAC_KNOX}/UserHome/Zomboid/mods"),
     "mac-testing": ("Applications/PZ Testing/Game/PZ Testing.app/Contents/Java", "Applications/PZ Testing/UserData/mods"),
 }
 DECK = {
+    "deck-living-4223": (f"{DECK_LIVING}/Game/ProjectZomboid", f"{DECK_LIVING}/UserHome/Zomboid/mods"),
     "deck-steam": (f"{DECK_STEAM}/common/ProjectZomboid",
                    f"{DECK_STEAM}/compatdata/108600/pfx/drive_c/users/steamuser/Zomboid/mods"),
     "deck-knox": (f"{DECK_KNOX}/Game/ProjectZomboid", f"{DECK_KNOX}/UserHome/Zomboid/mods"),
@@ -129,7 +134,7 @@ def sync_target(name, settings, files, check):
     with (game / "projectzomboid.jar").open("rb") as native_jar:
         for chunk in iter(lambda: native_jar.read(1024 * 1024), b""):
             game_hash.update(chunk)
-    if game_hash.hexdigest() != SUPPORTED_GAME:
+    if game_hash.hexdigest() not in SUPPORTED_GAMES:
         return "skipped, unsupported game build", True
     if target.is_symlink() or (target.exists() and not target.is_dir()):
         raise ValueError(f"Expected a real mod directory at {target}")
