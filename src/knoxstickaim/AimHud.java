@@ -29,6 +29,14 @@ public final class AimHud {
         showHit = hitMarker;
     }
 
+    public static void configureMotion(double outwardMs, double turnMs, double returnMs, double sweepPercent) {
+        StickAim.configureMotion(outwardMs, turnMs, returnMs, sweepPercent);
+    }
+
+    public static void setDirectMovement(boolean enabled) {
+        StickAim.setDirectMovement(enabled);
+    }
+
     public static void onHit(Object attacker, Object weapon) {
         if (showHit && StickAim.isOwner(attacker) && weapon instanceof HandWeapon gun && gun.isRanged()) {
             hitAt = System.nanoTime();
@@ -96,19 +104,24 @@ public final class AimHud {
 
         int center = Math.max(1, Math.round(2 * size));
         boolean assist = StickAim.targeting();
+        boolean locked = StickAim.lockedOn();
         diamond(x, y, center + 2, 0.06f, 0.08f, 0.10f);
         if (validTarget) diamond(x, y, center, 1, 0.61f, 0.28f);
         else if (assist) diamond(x, y, center, 0.47f, 0.94f, 0.88f);
         else diamond(x, y, center, 0.97f, 0.98f, 1);
-        if (assist) {
+        if (locked || assist) {
             int corner = gap + length + 2;
-            int arm = Math.max(3, Math.round(4 * size));
+            int arm = Math.max(3, Math.round((locked ? 6 : 4) * size));
+            float red = locked ? 1 : 0.47f;
+            float green = locked ? 0.72f : 0.94f;
+            float blue = locked ? 0.30f : 0.88f;
+            int outline = locked ? 2 : 1;
             for (int sx = -1; sx <= 1; sx += 2) {
                 for (int sy = -1; sy <= 1; sy += 2) {
                     int px = x + sx * corner;
                     int py = y + sy * corner;
-                    line(px, py, px - sx * arm, py, 0.47f, 0.94f, 0.88f, 0.80f, 1);
-                    line(px, py, px, py - sy * arm, 0.47f, 0.94f, 0.88f, 0.80f, 1);
+                    line(px, py, px - sx * arm, py, red, green, blue, 0.88f, outline);
+                    line(px, py, px, py - sy * arm, red, green, blue, 0.88f, outline);
                 }
             }
         }

@@ -4,10 +4,12 @@ import me.zed_0xff.zombie_buddy.Patch;
 import zombie.GameTime;
 import zombie.Lua.LuaManager.GlobalObject;
 import zombie.characters.CharacterInputMode;
+import zombie.characters.CharacterJoypadButtonBinding;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.characters.component.CharacterInputComponent;
 import zombie.input.JoypadManager;
+import zombie.input.JoypadButton;
 import zombie.inventory.types.HandWeapon;
 import zombie.iso.IsoCamera;
 import zombie.iso.Vector2;
@@ -21,19 +23,28 @@ public final class StickAim {
     private static final float GRID_STEP = 0.5f;
     private static final float GRID_RELEASE_DISTANCE = 0.27f;
     private static final long RETURN_DELAY_NS = 100_000_000L;
-    private static final float RETURN_SECONDS = 0.34f;
-    private static final float STEER_SECONDS = 0.04f;
+    private static final float TURN_COSINE = 0.7071068f;
     private static final Vector2 stick = new Vector2();
     private static final Vector2 candidate = new Vector2();
+    private static final Vector2 lastReticle = new Vector2();
+    private static final TargetLock targetLock = new TargetLock();
     private static IsoPlayer owner;
     private static CharacterInputComponent ownerInput;
     private static HandWeapon weapon;
     private static IsoZombie assisted;
     private static boolean r3WasDown;
+    private static boolean l3WasDown;
     private static long activatedAt;
     private static long nextScan;
     private static long lastAimUpdate;
     private static float gain = 0.25f;
+    private static float outwardSeconds = 0.12f;
+    private static float turnSeconds = 0.23f;
+    private static float returnSeconds = 0.34f;
+    private static float sweepHeightsPerSecond = 0.85f;
+    private static boolean directMovement = true;
+    private static float directTravel;
+    private static float directVelocity;
     private static float assist = 0.55f;
     private static boolean headBias;
     private static float gridX = Float.NaN;
@@ -59,6 +70,21 @@ public final class StickAim {
         }
     }
 
+    @Patch(className = "zombie.characters.component.CharacterInputComponent",
+           methodName = "isCrouchButtonDown", strictMatch = true)
+    public static final class CrouchInput {
+        @Patch.OnExit
+        public static void exit(@Patch.This CharacterInputComponent input,
+                                @Patch.Return(readOnly = false) boolean crouchDown) {
+            if (crouchDown && StickAim.consumesCrouch(input)) crouchDown = false;
+        }
+    }
+
+    public static boolean consumesCrouch(CharacterInputComponent input) {
+        return isArmedFor(input) && CharacterJoypadButtonBinding.Crouch.containsBinding(JoypadButton.LeftStick)
+                && JoypadManager.instance.isL3Pressed(input.getJoypadBind());
+    }
+
     public static boolean isArmedFor(CharacterInputComponent input) {
         return activatedAt != 0 && input == ownerInput && owner != null
                 && !owner.isDead() && owner.getVehicle() == null && owner.getPrimaryHandItem() == weapon
@@ -73,16 +99,36 @@ public final class StickAim {
         headBias = aimNearHead;
     }
 
+    static void configureMotion(double outwardMs, double turnMs, double returnMs, double sweepPercent) {
+        if (Double.isFinite(outwardMs)) outwardSeconds = clamp((float) outwardMs, 0, 400) / 1000;
+        if (Double.isFinite(turnMs)) turnSeconds = clamp((float) turnMs, 50, 600) / 1000;
+        if (Double.isFinite(returnMs)) returnSeconds = clamp((float) returnMs, 100, 900) / 1000;
+        if (Double.isFinite(sweepPercent)) sweepHeightsPerSecond = clamp((float) sweepPercent, 30, 250) / 100;
+    }
+
+    static void setDirectMovement(boolean enabled) {
+        if (directMovement == enabled) return;
+        directMovement = enabled;
+        directTravel = 0;
+        directVelocity = 0;
+        gridFloor = Float.NaN;
+        lastAimUpdate = 0;
+        assisted = null;
+        nextScan = 0;
+    }
+
     public static void update(IsoPlayer player, Vector2 reticle) {
         if (player.getIndex() != 0) return;
         if (player != owner) {
             clearMode();
             owner = player;
             r3WasDown = false;
+            l3WasDown = false;
         }
         if (GameClient.client || player.getInputMode() != CharacterInputMode.GAMEPAD || player.isDead()) {
             clearMode();
             r3WasDown = false;
+            l3WasDown = false;
             return;
         }
 
@@ -94,6 +140,9 @@ public final class StickAim {
         boolean r3 = JoypadManager.instance.isR3Pressed(input.getJoypadBind());
         boolean pressed = r3 && !r3WasDown;
         r3WasDown = r3;
+        boolean l3 = JoypadManager.instance.isL3Pressed(input.getJoypadBind());
+        boolean lockPressed = l3 && !l3WasDown;
+        l3WasDown = l3;
         if (player.getVehicle() != null || player.getCurrentSquare() == null
                 || !(player.getPrimaryHandItem() instanceof HandWeapon gun) || !gun.isRanged()) {
             clearMode();
@@ -105,6 +154,7 @@ public final class StickAim {
             lastAimUpdate = 0;
             assisted = null;
             nextScan = 0;
+            targetLock.pause();
             return;
         }
 
@@ -129,21 +179,66 @@ public final class StickAim {
         float magnitude = (float) Math.hypot(stick.x, stick.y);
         if (!Float.isFinite(magnitude)) return;
         float playerX = player.getX(), playerY = player.getY();
-        float floor = (float) Math.floor(player.getZ());
+        float playerZ = player.getZ();
+        float floor = (float) Math.floor(playerZ);
         float aimPlane = floor + 0.48f;
-        float originX = GlobalObject.isoToScreenX(0, playerX, playerY, aimPlane);
-        float originY = GlobalObject.isoToScreenY(0, playerX, playerY, aimPlane);
+        float anchorZ = directMovement ? playerZ : aimPlane;
+        float originX = GlobalObject.isoToScreenX(0, playerX, playerY, anchorZ);
+        float originY = GlobalObject.isoToScreenY(0, playerX, playerY, anchorZ);
         if (!Float.isFinite(originX) || !Float.isFinite(originY)) return;
 
-        radialPosition(reticle, originX, originY, width, height, stick.x, stick.y, magnitude);
+        float seconds = lastAimUpdate == 0 ? 0 : clamp((now - lastAimUpdate) / 1e9f, 0, 0.05f);
+        if (directMovement) {
+            float travel = advanceOutwardTravel(stickTravel(magnitude), seconds);
+            radialAtTravel(reticle, originX, originY, width, height, stick.x, stick.y, magnitude, travel);
+        } else {
+            radialPosition(reticle, originX, originY, width, height, stick.x, stick.y, magnitude);
+        }
+        float maxRange = gun.getMaxRange(player);
+        if (lockPressed) {
+            targetLock.toggle(player, maxRange, width, height, lastAimUpdate == 0 ? reticle : lastReticle);
+        }
+        if (targetLock.track(player, maxRange, width, height, stick, magnitude, now, seconds, reticle)) {
+            assisted = null;
+            nextScan = 0;
+            if (!directMovement) alignGridToLock(reticle, floor, aimPlane, now);
+            rememberReticle(reticle, now);
+            return;
+        }
         if (assist > 0 && magnitude > 0.22f) {
-            updateAssist(player, gun.getMaxRange(), width, height, now, reticle);
+            updateAssist(player, maxRange, width, height, now, reticle);
         } else {
             assisted = null;
             nextScan = 0;
         }
-        placeOnGrid(playerX, playerY, reticle, width, height, floor, aimPlane, magnitude > DEADZONE, now);
+        if (!directMovement) {
+            placeOnGrid(playerX, playerY, reticle, width, height, floor, aimPlane, magnitude > DEADZONE, now);
+        }
+        rememberReticle(reticle, now);
+    }
+
+    private static void rememberReticle(Vector2 reticle, long now) {
+        lastReticle.set(reticle.x, reticle.y);
         lastAimUpdate = now;
+    }
+
+    private static void alignGridToLock(Vector2 reticle, float floor, float plane, long now) {
+        screenToWorld(reticle, plane, candidate);
+        if (!Float.isFinite(candidate.x) || !Float.isFinite(candidate.y)) return;
+        gridFloor = floor;
+        aimX = candidate.x;
+        aimY = candidate.y;
+        gridX = steppedCoordinate(aimX, Float.NaN);
+        gridY = steppedCoordinate(aimY, Float.NaN);
+        lastStickMove = now;
+    }
+
+    private static void screenToWorld(Vector2 screen, float plane, Vector2 world) {
+        var camera = IsoCamera.cameras[0];
+        float screenX = (screen.x - IsoCamera.getScreenLeft(0)) * camera.zoom;
+        float screenY = (screen.y - IsoCamera.getScreenTop(0)) * camera.zoom;
+        world.set(camera.XToIso(screenX, screenY, plane) - camera.fixJigglyModelsSquareX,
+                  camera.YToIso(screenX, screenY, plane) - camera.fixJigglyModelsSquareY);
     }
 
     static void placeOnGrid(float playerX, float playerY, Vector2 reticle, int width, int height,
@@ -158,14 +253,10 @@ public final class StickAim {
         }
         if (movingStick) {
             lastStickMove = now;
-            var camera = IsoCamera.cameras[0];
-            float screenX = (reticle.x - IsoCamera.getScreenLeft(0)) * camera.zoom;
-            float screenY = (reticle.y - IsoCamera.getScreenTop(0)) * camera.zoom;
-            float worldX = camera.XToIso(screenX, screenY, plane) - camera.fixJigglyModelsSquareX;
-            float worldY = camera.YToIso(screenX, screenY, plane) - camera.fixJigglyModelsSquareY;
-            if (!Float.isFinite(worldX) || !Float.isFinite(worldY)) return;
-            gridX = steppedCoordinate(worldX, gridX);
-            gridY = steppedCoordinate(worldY, gridY);
+            screenToWorld(reticle, plane, candidate);
+            if (!Float.isFinite(candidate.x) || !Float.isFinite(candidate.y)) return;
+            gridX = steppedCoordinate(candidate.x, gridX);
+            gridY = steppedCoordinate(candidate.y, gridY);
         } else if (!Float.isFinite(gridX) || now - lastStickMove >= RETURN_DELAY_NS) {
             gridX = steppedCoordinate(playerX, gridX);
             gridY = steppedCoordinate(playerY, gridY);
@@ -183,26 +274,40 @@ public final class StickAim {
 
     private static void easeTowardGrid(float playerX, float playerY, Vector2 reticle, int width, int height,
                                       float plane, boolean movingStick, long now) {
-        if (!Float.isFinite(aimX) || lastAimUpdate == 0) {
-            aimX = gridX;
-            aimY = gridY;
-            return;
+        if (!Float.isFinite(aimX)) {
+            aimX = steppedCoordinate(playerX, Float.NaN);
+            aimY = steppedCoordinate(playerY, Float.NaN);
         }
         float previousX = aimX - playerX, previousY = aimY - playerY;
         float nextX = gridX - playerX, nextY = gridY - playerY;
+        float previousDistanceSquared = previousX * previousX + previousY * previousY;
         float nextDistanceSquared = nextX * nextX + nextY * nextY;
-        boolean movingInward = nextDistanceSquared < previousX * previousX + previousY * previousY
-                && (nextDistanceSquared < 0.25f || previousX * nextX + previousY * nextY >= 0);
-        float seconds = (float) Math.min(0.05, (now - lastAimUpdate) / 1e9);
-        float response = !movingStick || movingInward ? RETURN_SECONDS : STEER_SECONDS;
-        float amount = (float) -Math.expm1(-seconds / response);
+        boolean turning = previousDistanceSquared > 0.25f && nextDistanceSquared > 0.25f
+                && previousX * nextX + previousY * nextY
+                    < TURN_COSINE * Math.sqrt(previousDistanceSquared * nextDistanceSquared);
+        float response = outwardSeconds;
+        if (!movingStick) response = returnSeconds;
+        else if (turning) response = turnSeconds;
+        else if (nextDistanceSquared < previousDistanceSquared) response = returnSeconds;
+
+        float seconds = lastAimUpdate == 0 ? 0 : clamp((now - lastAimUpdate) / 1e9f, 0, 0.05f);
+        float amount = response == 0 ? (seconds > 0 ? 1 : 0) : (float) -Math.expm1(-seconds / response);
+        float screenX = GlobalObject.isoToScreenX(0, aimX, aimY, plane);
+        float screenY = GlobalObject.isoToScreenY(0, aimX, aimY, plane);
+        float deltaX = reticle.x - screenX, deltaY = reticle.y - screenY;
+        double remainingPixels = Math.hypot(deltaX, deltaY);
+        if (remainingPixels > 0) {
+            float travelLimit = height * sweepHeightsPerSecond * seconds;
+            amount = Math.min(amount, (float) (travelLimit / remainingPixels));
+        }
         aimX += (gridX - aimX) * amount;
         aimY += (gridY - aimY) * amount;
-        if ((Math.abs(gridX - aimX) < 0.012f && Math.abs(gridY - aimY) < 0.012f)
-                || !projectPoint(reticle, aimX, aimY, plane, width, height)) {
-            aimX = gridX;
-            aimY = gridY;
-        }
+        reticle.set(clamp(screenX + deltaX * amount, 0, width - 1),
+                    clamp(screenY + deltaY * amount, 0, height - 1));
+    }
+
+    static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(value, max));
     }
 
     static float steppedCoordinate(float requested, float previous) {
@@ -245,16 +350,42 @@ public final class StickAim {
         return projectPoint(reticle, gridX, gridY, plane, width, height);
     }
 
-    private static boolean onScreen(float x, float y, int width, int height) {
+    static boolean onScreen(float x, float y, int width, int height) {
         return x >= 0 && x < width && y >= 0 && y < height;
     }
 
     static void radialPosition(Vector2 reticle, float originX, float originY, int width, int height,
                                float axisX, float axisY, float magnitude) {
+        radialAtTravel(reticle, originX, originY, width, height, axisX, axisY, magnitude, stickTravel(magnitude));
+    }
+
+    static float stickTravel(float magnitude) {
+        float travel = clamp((magnitude - DEADZONE) / (1 - DEADZONE), 0, 1);
+        return (float) Math.pow(travel, 1.0f / gain);
+    }
+
+    static float advanceOutwardTravel(float goal, float seconds) {
+        if (outwardSeconds == 0 || goal <= directTravel) {
+            directTravel = goal;
+            directVelocity = 0;
+            return directTravel;
+        }
+        // A critically damped radius ramps up without overshoot. Bearing still follows the stick.
+        float rate = 3.9f / outwardSeconds;
+        float offset = directTravel - goal;
+        float impulse = (directVelocity + rate * offset) * seconds;
+        float damping = (float) Math.exp(-rate * seconds);
+        directTravel = clamp(goal + (offset + impulse) * damping, directTravel, goal);
+        directVelocity = directTravel < goal ? Math.max(0, (directVelocity - rate * impulse) * damping) : 0;
+        return directTravel;
+    }
+
+    private static void radialAtTravel(Vector2 reticle, float originX, float originY, int width, int height,
+                                       float axisX, float axisY, float magnitude, float travel) {
         float inset = Math.min(32f, Math.min(width, height) * 0.05f);
         float x = Math.max(inset, Math.min(originX, width - inset));
         float y = Math.max(inset, Math.min(originY, height - inset));
-        if (magnitude <= DEADZONE) {
+        if (travel <= 0 || magnitude <= DEADZONE) {
             reticle.set(x, y);
             return;
         }
@@ -264,8 +395,7 @@ public final class StickAim {
                 : ((unitX > 0 ? width - inset : inset) - x) / unitX;
         float limitY = unitY == 0 ? Float.POSITIVE_INFINITY
                 : ((unitY > 0 ? height - inset : inset) - y) / unitY;
-        float t = Math.min(1, (magnitude - DEADZONE) / (1 - DEADZONE));
-        float distance = Math.min(limitX, limitY) * (float) Math.pow(t, 1.0f / gain);
+        float distance = Math.min(limitX, limitY) * travel;
         reticle.set(x + unitX * distance, y + unitY * distance);
     }
 
@@ -303,7 +433,7 @@ public final class StickAim {
                     reticle.y + (candidate.y - reticle.y) * pull);
     }
 
-    private static boolean eligible(IsoPlayer player, IsoZombie zombie, float maxRange) {
+    static boolean eligible(IsoPlayer player, IsoZombie zombie, float maxRange) {
         var square = zombie.getCurrentSquare();
         return !zombie.isDead() && square != null
                 && (int) Math.floor(zombie.getZ()) == (int) Math.floor(player.getZ())
@@ -311,7 +441,7 @@ public final class StickAim {
                 && square.isCanSee(player.getIndex());
     }
 
-    private static float distanceSquared(Vector2 a, Vector2 b) {
+    static float distanceSquared(Vector2 a, Vector2 b) {
         float x = a.x - b.x;
         float y = a.y - b.y;
         return x * x + y * y;
@@ -335,6 +465,10 @@ public final class StickAim {
         return assisted != null;
     }
 
+    static boolean lockedOn() {
+        return targetLock.active();
+    }
+
     static boolean isOwner(Object player) {
         return player != null && player == owner && activatedAt != 0;
     }
@@ -347,6 +481,9 @@ public final class StickAim {
         weapon = null;
         ownerInput = null;
         assisted = null;
+        targetLock.clear();
+        directTravel = 0;
+        directVelocity = 0;
         activatedAt = 0;
         lastAimUpdate = 0;
         nextScan = 0;
