@@ -28,6 +28,8 @@ Work in `~/Zomboid/mods/KnoxStickAimPrototype` on Mac. This checkout also serves
 
 Run `python3 build.py && python3 sync.py` after a validated update. The sync installs the generated JAR locally and copies the packaged runtime files to the other profiles. Use `python3 sync.py --help` for profile names and `python3 sync.py --check` to compare each installed payload against the built ZIP. Deck targets connect through the `steamdeck` SSH alias.
 
+The regular Steam Deck game is excluded from Stick Aim sync. Use `deck-living-4223` for Living World.
+
 Sync verifies the game's stable 42.22.2 or 42.23.0 JAR and confirms the installed mod files match the ZIP. A profile that needs new files waits until its device is out of Project Zomboid. Profiles on other builds, including unrecognized release candidates, are skipped. Mod lists, saves, and launcher settings stay in place. The Knox Isometric profiles use Viewpoint and OldPoint, so keep this mod disabled there while those are active.
 
 ## Living World 42.23 on Steam Deck

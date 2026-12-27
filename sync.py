@@ -26,7 +26,6 @@ SUPPORTED_GAMES = {
 }
 MAC_STEAM = "Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app"
 MAC_KNOX = "PZ-Instances/Knox-Isometric-Mac"
-DECK_STEAM = ".local/share/Steam/steamapps"
 DECK_KNOX = "PZ-Instances/Knox-Isometric-Deck"
 DECK_ALIFE = "PZ-Instances/Project-ALife-Deck"
 DECK_LIVING = "PZ-Instances/LivingWorld-42.23"
@@ -37,8 +36,6 @@ MAC = {
 }
 DECK = {
     "deck-living-4223": (f"{DECK_LIVING}/Game/ProjectZomboid", f"{DECK_LIVING}/UserHome/Zomboid/mods"),
-    "deck-steam": (f"{DECK_STEAM}/common/ProjectZomboid",
-                   f"{DECK_STEAM}/compatdata/108600/pfx/drive_c/users/steamuser/Zomboid/mods"),
     "deck-knox": (f"{DECK_KNOX}/Game/ProjectZomboid", f"{DECK_KNOX}/UserHome/Zomboid/mods"),
     "deck-alife": (f"{DECK_ALIFE}/Game/ProjectZomboid", f"{DECK_ALIFE}/UserHome/Zomboid/mods"),
 }
