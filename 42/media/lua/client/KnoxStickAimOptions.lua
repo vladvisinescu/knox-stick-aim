@@ -19,7 +19,7 @@ local sweep = options:addSlider("sweepLimit", "Maximum sweep speed", 30, 250, 5,
 local assist = options:addSlider("assist", "Aim assist strength", 0, 85, 5, 55,
     "Gently pulls the crosshair toward visible zombies when you aim near them. Set to 0 for manual aim.")
 local headBias = options:addTickBox("headBias", "Assist toward the head", false,
-    "Biases the aiming point higher on standing zombies. Shots use the game's normal ballistics.")
+    "Soft assist and L3 lock follow the animated head. Turn off for torso aim. Shots use the game's normal ballistics.")
 local scale = options:addSlider("crosshairSize", "Crosshair size", 75, 175, 5, 100)
 local hitMarker = options:addTickBox("hitMarker", "Show hit marker", true)
 

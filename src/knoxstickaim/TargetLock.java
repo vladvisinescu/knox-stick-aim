@@ -1,10 +1,7 @@
 package knoxstickaim;
 
-import org.lwjgl.util.vector.Vector3f;
-import zombie.Lua.LuaManager.GlobalObject;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
-import zombie.core.skinnedmodel.model.SkeletonBone;
 import zombie.iso.IsoCamera;
 import zombie.iso.LosUtil;
 import zombie.iso.Vector2;
@@ -14,8 +11,8 @@ final class TargetLock {
     private static final long RELEASE_NS = 1_000_000_000L;
     private static final float RELEASE_TILT = 0.95f;
     private final Vector2 screen = new Vector2();
-    private final Vector3f bone = new Vector3f();
     private IsoZombie target;
+    private boolean trimReady;
     private float trimX;
     private float trimY;
     private long fullTiltSince;
@@ -32,7 +29,8 @@ final class TargetLock {
         IsoZombie nearCursor = null;
         IsoZombie nearPlayer = null;
         for (IsoZombie zombie : player.getCell().getZombieList()) {
-            if (!StickAim.eligible(player, zombie, maxRange) || !project(zombie, width, height, false)) continue;
+            if (!StickAim.eligible(player, zombie, maxRange)
+                    || !StickAim.projectTarget(zombie, screen, width, height, false)) continue;
             float cursorDistance = StickAim.distanceSquared(cursor, screen);
             double distance = player.DistToSquared(zombie);
             if (cursorDistance >= aimDistance && distance >= worldDistance) continue;
@@ -54,7 +52,7 @@ final class TargetLock {
                   long now, float seconds, Vector2 reticle) {
         if (!active()) return false;
         if (!StickAim.eligible(player, target, maxRange) || !sightLineOpen(player, target)
-                || !project(target, width, height, true)) {
+                || !StickAim.projectTarget(target, screen, width, height, true)) {
             release("lock lost sight or range");
             return false;
         }
@@ -63,7 +61,7 @@ final class TargetLock {
             release("lock released by stick");
             return false;
         }
-        if (magnitude > 0.15f) {
+        if (canTrim(magnitude)) {
             float radius = StickAim.clamp(22 / IsoCamera.cameras[0].zoom, 10, 34);
             trimX = updateTrim(trimX, stick.x, radius, seconds);
             trimY = updateTrim(trimY, stick.y, radius, seconds);
@@ -82,24 +80,13 @@ final class TargetLock {
         return StickAim.clamp(previous + axis * radius * 2 * seconds, -radius, radius);
     }
 
-    private boolean project(IsoZombie zombie, int width, int height, boolean useBone) {
-        float x = zombie.getX(), y = zombie.getY(), z = zombie.getZ();
-        float aimZ = z + (zombie.isProne() || zombie.isOnFloor() ? 0.12f : 0.48f);
-        if (useBone && zombie.hasAnimationPlayer()) {
-            var animation = zombie.getAnimationPlayer();
-            if (animation != null && animation.isReady() && !animation.isBoneTransformsNeedFirstFrame()) {
-                bone.set(Float.NaN, Float.NaN, Float.NaN);
-                animation.getBoneWorldPosition(SkeletonBone.Bip01_Spine1, bone);
-                if (Math.abs(bone.x - x) <= 1.6f && Math.abs(bone.y - y) <= 1.6f
-                        && bone.z > z + 0.02f && bone.z < z + 1.2f) {
-                    x = bone.x;
-                    y = bone.y;
-                    aimZ = bone.z;
-                }
-            }
+    boolean canTrim(float magnitude) {
+        // The stick used to select a zombie may still be held when L3 is pressed.
+        if (magnitude <= 0.15f) {
+            trimReady = true;
+            return false;
         }
-        screen.set(GlobalObject.isoToScreenX(0, x, y, aimZ), GlobalObject.isoToScreenY(0, x, y, aimZ));
-        return StickAim.onScreen(screen.x, screen.y, width, height);
+        return trimReady;
     }
 
     private static boolean sightLineOpen(IsoPlayer player, IsoZombie zombie) {
@@ -121,6 +108,7 @@ final class TargetLock {
 
     void clear() {
         target = null;
+        trimReady = false;
         trimX = 0;
         trimY = 0;
         fullTiltSince = 0;
