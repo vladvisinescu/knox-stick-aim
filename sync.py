@@ -25,19 +25,13 @@ SUPPORTED_GAMES = {
     "88987df1947615122ef2e565f16ea61ad8c090e32107efed7511416ca45e436f": "42.23.0",
 }
 MAC_STEAM = "Library/Application Support/Steam/steamapps/common/ProjectZomboid/Project Zomboid.app"
-MAC_KNOX = "PZ-Instances/Knox-Isometric-Mac"
-DECK_KNOX = "PZ-Instances/Knox-Isometric-Deck"
-DECK_ALIFE = "PZ-Instances/Project-ALife-Deck"
 DECK_LIVING = "PZ-Instances/LivingWorld-42.23"
 MAC = {
     "mac-steam": (f"{MAC_STEAM}/Contents/Java", "Zomboid/mods"),
-    "mac-knox": (f"{MAC_KNOX}/Game/Knox Isometric.app/Contents/Java", f"{MAC_KNOX}/UserHome/Zomboid/mods"),
     "mac-testing": ("Applications/PZ Testing/Game/PZ Testing.app/Contents/Java", "Applications/PZ Testing/UserData/mods"),
 }
 DECK = {
     "deck-living-4223": (f"{DECK_LIVING}/Game/ProjectZomboid", f"{DECK_LIVING}/UserHome/Zomboid/mods"),
-    "deck-knox": (f"{DECK_KNOX}/Game/ProjectZomboid", f"{DECK_KNOX}/UserHome/Zomboid/mods"),
-    "deck-alife": (f"{DECK_ALIFE}/Game/ProjectZomboid", f"{DECK_ALIFE}/UserHome/Zomboid/mods"),
 }
 CANONICAL = Path.home() / "Zomboid/mods" / MOD
 

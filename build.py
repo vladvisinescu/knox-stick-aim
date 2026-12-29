@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parent
 DEFAULT_APP = Path.home() / ("Library/Application Support/Steam/steamapps/common/"
                              "ProjectZomboid/Project Zomboid.app")
-DEFAULT_COMPILER = Path.home() / "Zomboid/mods/RVInteriorRepair/.local/bridge-prototype/ecj-3.44.0.jar"
+DEFAULT_COMPILER = Path.home() / "work/Zomboid Instances/tooling/ecj-3.44.0.jar"
 MOD_ID = "KnoxStickAimPrototype"
 JAR = Path(f"42/media/java/client/{MOD_ID}.jar")
 
